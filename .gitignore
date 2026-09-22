@@ -1,0 +1,16 @@
+# Configuracion local y datos sensibles
+inventory.yml
+download.local.yml
+
+# Instaladores y artefactos
+*.zip
+*.rpm
+*.log
+*.retry
+
+# Archivos locales
+.ansible/
+.DS_Store
+__pycache__/
+*.pyc
+
