@@ -1,0 +1,61 @@
+---
+# Componentes del role. Permiten ejecutar la instalacion de Oracle Client y la
+# preparacion de PowerCenter de forma independiente.
+oracle_client_install: true
+oracle_client_powercenter_base: true
+
+# Usuario y grupos de Oracle.
+oracle_user: oracle
+oracle_group: oinstall
+oracle_extra_group: dba
+
+# Rutas de Oracle. oracle_home se deriva de oracle_base para no duplicar rutas.
+oracle_base: /u01/home/app/Oracle
+oracle_client_version: 19.3.0
+oracle_client_home_name: dbhome_1
+oracle_home: "{{ oracle_base }}/product/{{ oracle_client_version }}/{{ oracle_client_home_name }}"
+oracle_inventory: /u01/app/oraInventory
+
+# Instalador de Oracle Client.
+# oci_installer_url se define en download.local.yml.
+oci_installer_url: ""
+oracle_client_installer_filename: LINUX.X64_193000_client.zip
+oracle_client_stage: /tmp/oracle-client-19c
+oracle_client_zip: "{{ oracle_client_stage }}/{{ oracle_client_installer_filename }}"
+oracle_client_response_file: "{{ oracle_client_stage }}/oracle_client_install.rsp"
+oracle_client_packages:
+  - binutils
+  - gcc
+  - glibc
+  - libaio
+  - libnsl
+  - make
+  - unzip
+
+# Variables de entorno de Oracle compartidas por todos los usuarios.
+oracle_env:
+  ORACLE_HOME: "{{ oracle_home }}"
+  ORACLE_BASE: "{{ oracle_base }}"
+  LD_LIBRARY_PATH: "$ORACLE_HOME/lib"
+  PATH: "$ORACLE_HOME/bin:$PATH"
+  TNS_ADMIN: "$ORACLE_HOME/network/admin"
+
+# Preparacion base de Informatica PowerCenter.
+pwc_user: infapwc
+pwc_group: infapwc
+pwc_home: /u01/home/app/powercen/Informatica
+pwc_version: 10.5.8
+pwc_binarios: "{{ pwc_home }}/Binarios/{{ pwc_version }}"
+pwc_installer_url: "https://download.informatica.com/0085471/downloads/Informatica10/{{ pwc_installer_filename }}"
+# pwc_download_user y pwc_download_password se definen en download.local.yml.
+pwc_download_user: ""
+pwc_download_password: ""
+pwc_nofile_limit: 64000
+pwc_packages:
+  - glibc-langpack-en
+  - e2fsprogs-libs
+  - keyutils-libs
+  - libselinux
+  - libsepol
+  - libidn
+pwc_env: "{{ {'LANG': 'en_US.UTF-8', 'LC_ALL': 'en_US.UTF-8'} | combine(oracle_env) }}"
