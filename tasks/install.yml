@@ -1,0 +1,157 @@
+---
+# Usar DNF del sistema: sus bindings no estan disponibles en Python 3.9.
+- name: Instalar paquetes requeridos por Oracle Client
+  ansible.builtin.command:
+    cmd: "/usr/bin/dnf install -y {{ oracle_client_packages | join(' ') }}"
+  environment:
+    LANG: C
+    LC_ALL: C
+  register: oracle_client_dnf_install
+  changed_when: "'Nothing to do.' not in oracle_client_dnf_install.stdout"
+
+- name: Crear grupos de Oracle
+  ansible.builtin.group:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - "{{ oracle_group }}"
+    - "{{ oracle_extra_group }}"
+
+- name: Crear usuario Oracle
+  ansible.builtin.user:
+    name: "{{ oracle_user }}"
+    group: "{{ oracle_group }}"
+    groups: "{{ oracle_extra_group }}"
+    append: true
+    create_home: true
+    state: present
+
+- name: Configurar variables de entorno del usuario Oracle
+  ansible.builtin.include_tasks: env_profile.yml
+  vars:
+    env_user: "{{ oracle_user }}"
+    env_group: "{{ oracle_group }}"
+    env_marker: ORACLE CLIENT
+    env_exports: "{{ oracle_env }}"
+
+- name: Crear directorios de Oracle y staging
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ oracle_user }}"
+    group: "{{ oracle_group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ oracle_base }}", mode: "0775" }
+    - { path: "{{ oracle_home }}", mode: "0775" }
+    - { path: "{{ oracle_inventory }}", mode: "0775" }
+    - { path: "{{ oracle_client_stage }}", mode: "0755" }
+    - { path: "/home/{{ oracle_user }}/.ansible/tmp", mode: "0700" }
+
+- name: Comprobar si Oracle Client ya esta instalado
+  ansible.builtin.stat:
+    path: "{{ oracle_home }}/bin/sqlplus"
+  register: oracle_client_sqlplus
+
+- name: Comprobar si el instalador ya fue descargado
+  ansible.builtin.stat:
+    path: "{{ oracle_client_zip }}"
+  register: oracle_client_zip_stat
+
+- name: Validar URL del instalador de Oracle Client
+  ansible.builtin.assert:
+    that:
+      - oci_installer_url | length > 0
+    fail_msg: "Defina oci_installer_url en download.local.yml."
+  when:
+    - not oracle_client_sqlplus.stat.exists
+    - not oracle_client_zip_stat.stat.exists
+
+- name: Descargar instalador de Oracle Client
+  ansible.builtin.get_url:
+    url: "{{ oci_installer_url }}"
+    dest: "{{ oracle_client_zip }}"
+    owner: "{{ oracle_user }}"
+    group: "{{ oracle_group }}"
+    mode: "0644"
+    timeout: 900
+  when:
+    - not oracle_client_sqlplus.stat.exists
+    - not oracle_client_zip_stat.stat.exists
+
+- name: Comprobar si el instalador ya fue descomprimido
+  ansible.builtin.stat:
+    path: "{{ oracle_client_stage }}/client/runInstaller"
+  register: oracle_client_runinstaller
+
+- name: Descomprimir instalador
+  ansible.builtin.unarchive:
+    src: "{{ oracle_client_zip }}"
+    dest: "{{ oracle_client_stage }}"
+    remote_src: true
+    owner: "{{ oracle_user }}"
+    group: "{{ oracle_group }}"
+  when:
+    - not oracle_client_sqlplus.stat.exists
+    - not oracle_client_runinstaller.stat.exists
+
+- name: Crear archivo de respuesta
+  ansible.builtin.template:
+    src: oracle_client_install.rsp.j2
+    dest: "{{ oracle_client_response_file }}"
+    owner: "{{ oracle_user }}"
+    group: "{{ oracle_group }}"
+    mode: "0600"
+  when: not oracle_client_sqlplus.stat.exists
+
+- name: Instalar Oracle Client en modo silencioso
+  become_user: "{{ oracle_user }}"
+  ansible.builtin.command:
+    cmd: >-
+      ./runInstaller -silent -waitforcompletion -ignorePrereqFailure
+      -responseFile {{ oracle_client_response_file }}
+    chdir: "{{ oracle_client_stage }}/client"
+  environment:
+    CV_ASSUME_DISTID: OEL8
+  register: oracle_client_install_result
+  changed_when: oracle_client_install_result.rc in [0, 6]
+  failed_when: oracle_client_install_result.rc not in [0, 6]
+  when: not oracle_client_sqlplus.stat.exists
+
+- name: Comprobar script de inventario
+  ansible.builtin.stat:
+    path: "{{ oracle_inventory }}/orainstRoot.sh"
+  register: oracle_client_orainst_root_script
+
+- name: Ejecutar script root del inventario
+  ansible.builtin.command:
+    cmd: "{{ oracle_inventory }}/orainstRoot.sh"
+  when:
+    - oracle_client_install_result is changed
+    - oracle_client_orainst_root_script.stat.exists
+
+- name: Comprobar script root de Oracle Home
+  ansible.builtin.stat:
+    path: "{{ oracle_home }}/root.sh"
+  register: oracle_client_home_root_script
+
+- name: Ejecutar script root de Oracle Home
+  ansible.builtin.command:
+    cmd: "{{ oracle_home }}/root.sh"
+  when:
+    - oracle_client_install_result is changed
+    - oracle_client_home_root_script.stat.exists
+
+- name: Crear directorio de configuracion de red
+  ansible.builtin.file:
+    path: "{{ oracle_home }}/network/admin"
+    state: directory
+    owner: "{{ oracle_user }}"
+    group: "{{ oracle_group }}"
+    mode: "0775"
+
+- name: Eliminar archivos temporales de instalacion
+  ansible.builtin.file:
+    path: "{{ oracle_client_stage }}"
+    state: absent
+  when: oracle_client_install_result is changed

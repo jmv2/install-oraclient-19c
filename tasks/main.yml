@@ -1,0 +1,14 @@
+---
+- name: Instalar Oracle Client
+  ansible.builtin.import_tasks: install.yml
+  when: oracle_client_install | bool
+  tags:
+    - oracle_client
+    - oracle_client_install
+
+- name: Preparar la base para Informatica PowerCenter
+  ansible.builtin.import_tasks: powercenter_base.yml
+  when: oracle_client_powercenter_base | bool
+  tags:
+    - powercenter
+    - powercenter_base

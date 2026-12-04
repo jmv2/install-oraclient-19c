@@ -1,0 +1,17 @@
+---
+galaxy_info:
+  role_name: oracle_client
+  author: Juan Miranda Cardenas
+  description: Instala Oracle Client 19c y prepara la base para Informatica PowerCenter en Oracle Linux 8.
+  license: proprietary
+  min_ansible_version: "2.14"
+  platforms:
+    - name: EL
+      versions:
+        - "8"
+  galaxy_tags:
+    - oracle
+    - oracleclient
+    - powercenter
+
+dependencies: []

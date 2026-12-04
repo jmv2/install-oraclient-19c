@@ -1,0 +1,21 @@
+---
+# Tarea reutilizable: agrega las variables de entorno de Oracle al .bash_profile
+# de un usuario. Requiere env_user, env_group, env_marker y env_exports.
+- name: Obtener directorio personal de {{ env_user }}
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ env_user }}"
+
+- name: Configurar variables de entorno de {{ env_user }}
+  ansible.builtin.blockinfile:
+    path: "{{ ansible_facts.getent_passwd[env_user][4] }}/.bash_profile"
+    marker: "# {mark} ANSIBLE {{ env_marker }}"
+    insertafter: EOF
+    create: true
+    owner: "{{ env_user }}"
+    group: "{{ env_group }}"
+    mode: "0644"
+    block: |
+      {% for name, value in env_exports.items() %}
+      export {{ name }}={{ value }}
+      {% endfor %}

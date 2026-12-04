@@ -1,28 +1,28 @@
 ---
-- name: Consultar limite actual de archivos abiertos de infapwc
+- name: Consultar limite actual de archivos abiertos de {{ pwc_user }}
   become: true
-  become_user: infapwc
+  become_user: "{{ pwc_user }}"
   ansible.builtin.shell: ulimit -n
   register: pwc_nofile_actual
   changed_when: false
   check_mode: false
 
-- name: Mostrar limite actual de archivos abiertos de infapwc
+- name: Mostrar limite actual de archivos abiertos de {{ pwc_user }}
   ansible.builtin.debug:
-    msg: "ulimit -n de infapwc en la sesion consultada: {{ pwc_nofile_actual.stdout }}"
+    msg: "ulimit -n de {{ pwc_user }} en la sesion consultada: {{ pwc_nofile_actual.stdout }}"
 
-- name: Configurar limites de archivos abiertos de infapwc
+- name: Configurar limites de archivos abiertos de {{ pwc_user }}
   become: true
   ansible.builtin.lineinfile:
     path: /etc/security/limits.conf
-    regexp: '^\s*infapwc\s+{{ item }}\s+nofile\s+'
-    line: "infapwc {{ item }} nofile 64000"
+    regexp: '^\s*{{ pwc_user }}\s+{{ item }}\s+nofile\s+'
+    line: "{{ pwc_user }} {{ item }} nofile {{ pwc_nofile_limit }}"
     insertafter: EOF
   loop:
     - soft
     - hard
 
-- name: Crear directorios necesarios
+- name: Crear directorios necesarios de PowerCenter
   ansible.builtin.file:
     path: "{{ item.path }}"
     state: directory
@@ -31,28 +31,22 @@
     mode: "{{ item.mode }}"
   loop:
     - { path: "{{ pwc_home }}", mode: "0775" }
-    - { path: "{{ dest_pwc_tar }}", mode: "0775" }
+    - { path: "{{ pwc_binarios }}", mode: "0775" }
 
 # Usar RPM/DNF del sistema: sus bindings no estan disponibles en Python 3.9.
-- name: Consultar paquetes instalados de pwc
+- name: Consultar paquetes instalados de PowerCenter
   ansible.builtin.command:
     argv:
       - /usr/bin/rpm
       - -q
       - "{{ item }}"
-  loop:
-    - glibc-langpack-en
-    - e2fsprogs-libs
-    - keyutils-libs
-    - libselinux
-    - libsepol
-    - libidn
+  loop: "{{ pwc_packages }}"
   register: pwc_packages_query
   changed_when: false
   failed_when: pwc_packages_query.rc not in [0, 1]
   check_mode: false
 
-- name: Instalar solo paquetes faltantes de pwc
+- name: Instalar solo paquetes faltantes de PowerCenter
   become: true
   ansible.builtin.command:
     argv: "{{ ['/usr/bin/dnf', 'install', '-y'] + pwc_missing_packages }}"
@@ -61,23 +55,13 @@
   when: pwc_missing_packages | length > 0
   changed_when: true
 
-- name: Obtener directorio personal del usuario PowerCenter
-  ansible.builtin.getent:
-    database: passwd
-    key: "{{ pwc_user }}"
-
-- name: Configurar locale del usuario PowerCenter
-  become: true
-  ansible.builtin.blockinfile:
-    path: "{{ ansible_facts.getent_passwd[pwc_user][4] }}/.bash_profile"
-    marker: "# {mark} ANSIBLE POWERCENTER LOCALE"
-    insertafter: EOF
-    create: true
-    owner: "{{ pwc_user }}"
-    mode: "0644"
-    block: |
-      export LANG=en_US.UTF-8
-      export LC_ALL=en_US.UTF-8
+- name: Configurar variables de entorno del usuario PowerCenter
+  ansible.builtin.include_tasks: env_profile.yml
+  vars:
+    env_user: "{{ pwc_user }}"
+    env_group: "{{ pwc_group }}"
+    env_marker: POWERCENTER
+    env_exports: "{{ pwc_env }}"
 
 - name: Consultar locale en una nueva sesion del usuario PowerCenter
   become: true
@@ -95,17 +79,25 @@
 
 - name: Comprobar si el instalador de PowerCenter ya esta descargado
   ansible.builtin.stat:
-    path: "{{ dest_pwc_tar }}/{{ pwc_installer_filename }}"
+    path: "{{ pwc_binarios }}/{{ pwc_installer_filename }}"
     get_checksum: false
     get_mime: false
   register: pwc_installer_archive
 
-- name: Descargar PWC 10.5.8
+- name: Validar credenciales de descarga de PowerCenter
+  ansible.builtin.assert:
+    that:
+      - pwc_download_user | length > 0
+      - pwc_download_password | length > 0
+    fail_msg: "Defina pwc_download_user y pwc_download_password en download.local.yml."
+  when: not pwc_installer_archive.stat.exists
+
+- name: Descargar PWC {{ pwc_version }}
   ansible.builtin.get_url:
     url: "{{ pwc_installer_url }}"
     url_username: "{{ pwc_download_user }}"
     url_password: "{{ pwc_download_password }}"
-    dest: "{{ dest_pwc_tar }}/{{ pwc_installer_filename }}"
+    dest: "{{ pwc_binarios }}/{{ pwc_installer_filename }}"
     force: false
     owner: "{{ pwc_user }}"
     group: "{{ pwc_group }}"
